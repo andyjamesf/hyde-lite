@@ -17,7 +17,7 @@ Reproduced on a virtual output: a cell is about 61 units high; the number plus t
 ## Design
 Categories, decided from the event alone, first match wins:
 1. Holiday: calendar named `Feriados`, or a title in `[square brackets]`.
-2. Payment: title starting with a card or car emoji or `Pagar `, or containing `€`.
+2. Payment: title starting with a card or car emoji or the word `Pagar`, or containing `€`.
 3. Class: any other timed event.
 4. Other: any other all-day event.
 
