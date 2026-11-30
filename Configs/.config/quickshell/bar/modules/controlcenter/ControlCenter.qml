@@ -739,7 +739,10 @@ PanelWindow {
                 // The bar's own extra button: cycle its layout.
                 shortcuts: ["nextwallpaper", "wallpaper", "animations", "keybindings", "syncshell", "barlayout"]
                 visibleRows: Math.min(Math.max(Notifications.count, 1), 3)
-                tabMinHeight: ShellState.controlCenterTab === "calc" ? 500 : 0
+                tabMinHeight: ({
+                        calc: 500,
+                        calendar: 540
+                    })[ShellState.controlCenterTab] ?? 0
                 tabs: Config.controlCenter.tabs ? [
                     {
                         id: "home",

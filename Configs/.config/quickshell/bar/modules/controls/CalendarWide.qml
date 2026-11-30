@@ -6,16 +6,20 @@ import qs.bar.components
 import qs.bar.services
 import qs.shared.services
 
-// The calendar filling a tab of the control centre: the month as a big grid (each day shows its
-// events as little coloured pills) on the left, and on the right the clock and the agenda of the
-// selected day. Arrows or the wheel change the month; a click on a day selects it. The small
-// CalendarView stays for the bar's popout.
+// The calendar filling a tab of the control centre: the month as a grid on the left (each day shows
+// one label for its day off or classes, and dots for payments and other events) and the agenda of
+// the selected day on the right. Arrows or the wheel change the month; a click on a day selects it.
+// The small CalendarView stays for the bar's popout.
 Item {
     id: root
 
     property int shift: 0
     property date selected: new Date()
-    readonly property var selectedEvents: Calendar.eventsOn(selected)
+    // Days off and classes first (the cards), then payments and the rest (one line each).
+    readonly property var selectedEvents: {
+        const order = ["holiday", "class", "payment", "other"];
+        return Calendar.eventsOn(selected).slice().sort((a, b) => order.indexOf(category(a)) - order.indexOf(category(b)) || a.start - b.start);
+    }
     readonly property date now: clock.date
     readonly property date month: new Date(now.getFullYear(), now.getMonth() + shift, 1)
 
@@ -26,6 +30,52 @@ Item {
         return Array.from({
             length: 42
         }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+    }
+
+    // What kind of event this is, from the event alone: the first rule that matches wins.
+    function category(e) {
+        const title = e.title || "";
+        if (e.calendar === "Feriados" || /^\s*\[.*\]\s*$/.test(title))
+            return "holiday";
+        if (/^\s*(\u{1F4B3}|\u{1F697}|Pagar )/u.test(title) || title.includes("\u20ac"))
+            return "payment";
+        return e.allDay ? "other" : "class";
+    }
+
+    // The unit's code for "UC… - name" and "UFCD … - name", otherwise the title without [brackets].
+    function shortTitle(e) {
+        const title = (e.title || "").trim();
+        const code = title.match(/^(UC\s?\d+|UFCD\s?\d+)/);
+        return code ? code[1] : title.replace(/^\[(.*)\]$/, "$1");
+    }
+
+    // What a day of the grid shows. A day off (bracketed) beats the classes and takes the named
+    // holiday's name if there is one; a named day on its own never hides a class.
+    function daySummary(events) {
+        const of = kind => events.filter(e => category(e) === kind);
+        const holidays = of("holiday");
+        const named = holidays.find(e => !/^\s*\[/.test(e.title || ""));
+        const dayOff = holidays.some(e => /^\s*\[/.test(e.title || ""));
+        const isCode = t => /^(UC|UFCD)\s?\d/.test(t);
+        const classes = Array.from(new Set(of("class").map(e => shortTitle(e)))).sort((a, b) => isCode(b) - isCode(a));
+        const dots = of("payment").map(() => "payment").concat(of("other").map(() => "other")).slice(0, 3);
+        if (dayOff || (classes.length === 0 && holidays.length > 0))
+            return {
+                label: shortTitle(named || holidays[0]),
+                kind: "holiday",
+                extra: classes.length,
+                dots: dots
+            };
+        return {
+            label: classes[0] || "",
+            kind: classes.length > 0 ? "class" : "",
+            extra: Math.max(0, classes.length - 1),
+            dots: dots
+        };
+    }
+
+    function kindColor(kind) {
+        return kind === "class" ? Theme.primary : kind === "payment" ? Theme.warning : kind === "holiday" ? Theme.success : Theme.textDim;
     }
 
     Component.onCompleted: Calendar.refresh()
@@ -120,7 +170,7 @@ Item {
                         readonly property bool inMonth: modelData.getMonth() === root.month.getMonth()
                         readonly property bool today: modelData.toDateString() === root.now.toDateString()
                         readonly property bool isSelected: modelData.toDateString() === root.selected.toDateString()
-                        readonly property var dayEvents: Calendar.eventsOn(modelData)
+                        readonly property var summary: root.daySummary(Calendar.eventsOn(modelData))
 
                         width: grid.cellW
                         height: grid.cellH
@@ -135,8 +185,9 @@ Item {
                         }
 
                         Rectangle {
-                            x: 8
-                            y: 6
+                            id: number
+                            x: 6
+                            y: 5
                             width: 24
                             height: 24
                             radius: 12
@@ -151,42 +202,67 @@ Item {
                             }
                         }
 
-                        // The day's events: pills with the title, as many as fit, and "+n" for the rest.
-                        Column {
+                        // Payments and other events: a dot each.
+                        Row {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 9
+                            anchors.verticalCenter: number.verticalCenter
+                            spacing: 3
+                            opacity: day.inMonth ? 1 : 0.4
+
+                            Repeater {
+                                model: day.summary.dots
+
+                                Rectangle {
+                                    required property string modelData
+                                    width: 6
+                                    height: 6
+                                    radius: 3
+                                    color: root.kindColor(modelData)
+                                }
+                            }
+                        }
+
+                        // The day off or the first class, and how many classes more.
+                        Rectangle {
+                            visible: day.summary.label !== ""
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            anchors.margins: 6
-                            spacing: 2
-                            opacity: day.inMonth ? 1 : 0.5
+                            anchors.margins: 3
+                            height: 18
+                            radius: 5
+                            color: Theme.alpha(root.kindColor(day.summary.kind), 0.18)
+                            opacity: day.inMonth ? 1 : 0.4
 
-                            Repeater {
-                                model: day.dayEvents.slice(0, day.dayEvents.length > 2 ? 1 : 2)
-
-                                Rectangle {
-                                    id: pill
-                                    required property var modelData
-                                    width: parent.width
-                                    height: 15
-                                    radius: 4
-                                    color: Theme.alpha(modelData.color || Theme.tertiary, 0.35)
-
-                                    StyledText {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 4
-                                        anchors.rightMargin: 4
-                                        text: pill.modelData.title
-                                        font.pixelSize: Theme.labelSmall - 1
-                                        maximumLineCount: 1
-                                    }
-                                }
+                            Rectangle {
+                                x: 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 3
+                                height: parent.height - 6
+                                radius: 1.5
+                                color: root.kindColor(day.summary.kind)
                             }
 
-                            StyledText {
-                                visible: day.dayEvents.length > 2
-                                text: `+${day.dayEvents.length - 1} more`
-                                font.pixelSize: Theme.labelSmall - 1
-                                color: Theme.textDim
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 7
+                                anchors.rightMargin: 2
+                                spacing: 1
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: day.summary.label
+                                    font.pixelSize: Theme.labelSmall - 1
+                                    font.weight: Font.DemiBold
+                                }
+
+                                StyledText {
+                                    visible: day.summary.extra > 0
+                                    text: `+${day.summary.extra}`
+                                    font.pixelSize: Theme.labelSmall - 1
+                                    color: Theme.textDim
+                                }
                             }
                         }
 
@@ -202,7 +278,7 @@ Item {
 
         // ── The day ──────────────────────────────────────────────────────────
         Rectangle {
-            Layout.preferredWidth: 250
+            Layout.preferredWidth: 230
             Layout.fillHeight: true
             radius: Theme.shapeMedium
             color: Theme.alpha(Theme.text, 0.04)
@@ -213,27 +289,6 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 14
                 spacing: 10
-
-                ColumnLayout {
-                    spacing: 0
-
-                    StyledText {
-                        text: Utils.formatDate(root.now, "HH:mm")
-                        font.pixelSize: Theme.displaySmall
-                        font.weight: Font.Light
-                        color: Theme.primary
-                    }
-                    StyledText {
-                        text: Utils.formatDate(root.now, "dddd, d MMMM yyyy")
-                        color: Theme.textDim
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 1
-                    color: Theme.border
-                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -279,21 +334,23 @@ Item {
                         id: ev
 
                         required property var modelData
+                        readonly property string kind: root.category(modelData)
+                        // Days off and classes get a card; payments and the rest, one line.
+                        readonly property bool card: kind === "holiday" || kind === "class"
 
                         width: ListView.view.width
-                        implicitHeight: evText.implicitHeight + 16
+                        implicitHeight: evText.implicitHeight + (card ? 16 : 6)
                         height: implicitHeight
                         radius: Theme.shapeSmall
-                        color: Theme.surfaceContainerHigh
+                        color: card ? Theme.surfaceContainerHigh : "transparent"
 
                         Rectangle {
-                            width: 4
-                            height: parent.height - 12
-                            anchors.left: parent.left
-                            anchors.leftMargin: 7
+                            x: ev.card ? 7 : 6
+                            width: ev.card ? 4 : 6
+                            height: ev.card ? parent.height - 12 : 6
                             anchors.verticalCenter: parent.verticalCenter
-                            radius: 2
-                            color: ev.modelData.color || Theme.tertiary
+                            radius: width / 2
+                            color: root.kindColor(ev.kind)
                         }
 
                         ColumnLayout {
@@ -307,18 +364,20 @@ Item {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: ev.modelData.title
-                                font.weight: Font.DemiBold
+                                text: ev.kind === "holiday" ? root.shortTitle(ev.modelData) : ev.modelData.title
+                                font.pixelSize: ev.card ? Theme.labelLarge : Theme.labelMedium
+                                font.weight: ev.card ? Font.DemiBold : Font.Normal
                                 wrapMode: Text.WordWrap
-                                elide: Text.ElideNone
+                                maximumLineCount: ev.card ? 4 : 2
                             }
                             StyledText {
+                                visible: ev.card || !ev.modelData.allDay
                                 Layout.fillWidth: true
                                 text: (ev.modelData.allDay ? "All day" : `${Utils.formatDate(ev.modelData.start, "HH:mm")} – ${Utils.formatDate(ev.modelData.end, "HH:mm")}`) + (ev.modelData.location ? `  ·  ${ev.modelData.location}` : "")
                                 font.pixelSize: Theme.labelSmall
                                 color: Theme.textDim
                                 wrapMode: Text.WordWrap
-                                elide: Text.ElideNone
+                                maximumLineCount: 2
                             }
                         }
 
