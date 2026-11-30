@@ -4,17 +4,18 @@
 # an increase the owner has decided to accept, recorded below as a '#!' line with its reason
 # (tools/tests/test_qml_baseline.py checks the record). Rewriting the baseline keeps those lines.
 #! accepted 2026-10-24 bar uncreatable-type 7->10 Configs/.config/quickshell/bar/modules/minibar/view/MiniBar.qml:16: one per window of this shell, which qmllint reports as "not creatable" because Quickshell supplies the backend at runtime; 7->8 was the bar editor (CI run 38745431293) and 8->9 is the minimal bar's window, 9->10 the notes window (bar/modules/notes/NotesWindow.qml:11, accepted by the owner on 2026-11-24); inherent to having the window, and it goes only by not having one (measured locally, tools/qml-lint.sh --since, 2026-10-24)
-bar 13 import
-bar 4 incompatible-type
-bar 148 missing-property
+#! accepted 2026-11-30 bar signal-handler-name-clash 0->2 Configs/.config/quickshell/bar/services/Theme.qml:65: qmllint 6.12.1 reads the Material colour roles onPrimary and onPrimaryContainer (line 67) as signal handlers of primary and primaryContainer; they are plain colour properties; it goes by renaming both and their uses (accepted by the owner on 2026-11-30)
+#! accepted 2026-11-30 bar unresolved-type 5->6 Configs/.config/quickshell/bar/components/MenuPopup.qml:23: new with qmllint 6.12.1, the type of Quickshell's anchor.rect is not resolved, as already counted for Popout.qml and Tooltip.qml; it goes when qmllint can read that type (accepted by the owner on 2026-11-30)
+#! accepted 2026-11-30 bar unqualified 84->85 Configs/.config/quickshell/bar/components/MenuPopup.qml:23: the second warning of the same anchor.rect line, 'unknown grouped property scope rect', new with qmllint 6.12.1; it goes with the one above (accepted by the owner on 2026-11-30)
+bar 3 incompatible-type
+bar 121 missing-property
 bar 2 property-override
+bar 2 signal-handler-name-clash
 bar 10 uncreatable-type
-bar 84 unqualified
-bar 5 unresolved-type
-island 46 import
-island 2 incompatible-type
+bar 85 unqualified
+bar 6 unresolved-type
 island 1 key
-island 117 missing-property
+island 20 missing-property
 island 2 uncreatable-type
-island 207 unqualified
+island 178 unqualified
 island 1 unresolved-type

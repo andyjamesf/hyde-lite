@@ -1,9 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.island.config
-import qs.island.core
 import qs.shared.icons
-import qs.island.services
 import qs.island.theme
 import qs.shared.services
 

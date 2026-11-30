@@ -3,7 +3,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.island.config
 import qs.shared.services
 
 // Loads the plugins in ~/.local/share/morphing-island/plugins: one .qml file each, rooted at

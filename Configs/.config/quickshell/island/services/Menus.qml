@@ -1,7 +1,6 @@
 pragma Singleton
 import QtQuick
 import Quickshell
-import qs.island.config
 import qs.island.core
 import qs.shared.services
 import qs.shared.pickers

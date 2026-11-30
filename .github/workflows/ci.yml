@@ -65,9 +65,8 @@ jobs:
   qml:
     name: qmllint on Arch (types and bindings)
     runs-on: ubuntu-24.04
-    # Not yet seen passing: the maintainer has only run the parse-level QML test (tools/tests/test_qml_syntax.py).
-    # Drop continue-on-error once this job has been green.
-    continue-on-error: true
+    # Arch is a rolling release: a new Qt or Quickshell can turn this red with no change here. Compare the
+    # package versions in the "Install" step with those of the last green run before blaming the code.
     container: archlinux:latest
     steps:
       - name: Install

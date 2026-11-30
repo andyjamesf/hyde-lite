@@ -35,10 +35,10 @@ Row {
     ]
     readonly property bool expanded: Prefs.aiExpanded
     // State of each agent (text without markup, and class), filled by the streams below.
-    property var states: ({})
-    readonly property bool anyData: Object.values(states).some(s => s.text !== "")
+    property var agentStates: ({})
+    readonly property bool anyData: Object.values(agentStates).some(s => s.text !== "")
     readonly property string worst: {
-        const classes = Object.values(states).map(s => s.cls);
+        const classes = Object.values(agentStates).map(s => s.cls);
         if (classes.some(c => c.includes("critical") || c.endsWith("-high")))
             return "high";
         if (classes.some(c => c.endsWith("-mid")))
@@ -95,13 +95,13 @@ Row {
     }
 
     function setState(name, text, cls) {
-        const s = Object.assign({}, states);
+        const s = Object.assign({}, agentStates);
         s[name] = {
             // Icon and value separated by spaces (stuck together, the glyph covered the number in the tooltip).
             text: root.parse(text).map(g => [g.glyph, g.text].filter(x => x).join("&nbsp;&nbsp;")).join("&nbsp;&nbsp;&nbsp;&nbsp;"),
             cls: cls
         };
-        states = s;
+        agentStates = s;
     }
 
     BarItem {
@@ -112,7 +112,7 @@ Row {
         iconFill: root.expanded ? 1 : 0
         iconColor: root.worst === "high" ? Theme.error : root.worst === "mid" ? Theme.warning : Theme.primary
         active: root.expanded
-        tooltip: root.agents.map(a => `<b>${a.label}</b>&nbsp;&nbsp;${root.states[a.name]?.text || "…"}`).join("\n") + `\n\n${root.expanded ? "Click to collapse" : "Click to expand and refresh"}`
+        tooltip: root.agents.map(a => `<b>${a.label}</b>&nbsp;&nbsp;${root.agentStates[a.name]?.text || "…"}`).join("\n") + `\n\n${root.expanded ? "Click to collapse" : "Click to expand and refresh"}`
         onClicked: {
             Prefs.aiExpanded = !Prefs.aiExpanded;
             Prefs.save();
