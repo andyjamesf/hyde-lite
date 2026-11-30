@@ -15,6 +15,9 @@
 #                              and scrolling the grid agree; it never touches the theme. HyDE's own
 #                              --next only walks the current theme's wallpapers.
 #                              The change is a diagonal wipe, started before HyDE does its colours.
+#                              Stepping waits for a pause of 2 s (WALLPAPER_SETTLE) before the
+#                              colours, so only the wallpaper you stop on is processed; `set` does
+#                              them at once. One colour run at a time.
 #
 # They are links, not copies: the themes hold the files (about 1.6 GB), and a copy of each would
 # double that. A link is named "<Theme> - <file>" because several themes call theirs wallpaper-1.png.
@@ -22,6 +25,8 @@
 set -euo pipefail
 
 themes="${HYDE_CONFIG_HOME:-$HOME/.config/hyde}/themes"
+# The latest pick (pid of the run working on it, then the image) and the two locks.
+state="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/wallpaper-library"
 dest="${XDG_PICTURES_DIR:-$HOME/Pictures}/Wallpapers"
 
 # Extensions the pickers show too (shared/services/Wallpapers.qml, island/config/WallpapersConfig.qml):
@@ -33,40 +38,90 @@ list_walls() {
     find -L "$dest" -maxdepth 1 -type f ! -name 'wall.*' \( "${img_name_test[@]}" \) -print0 | sort -zV
 }
 
+# Held (fd 8) while a run chooses a wallpaper and shows it, so quick key presses queue up in order.
+lock_pick() {
+    mkdir -p "$state"
+    exec 8>"$state/pick.lock"
+    flock 8
+}
+unlock_pick() { exec 8>&-; }
+
+# The image of the latest pick, if the run working on it is still alive.
+pending() {
+    local pid path
+    { read -r pid && IFS= read -r path; } 2>/dev/null <"$state/pending" || return 1
+    kill -0 "$pid" 2>/dev/null && printf '%s' "$path"
+}
+
+# Whether the latest pick is this run's.
+mine() {
+    local pid
+    read -r pid 2>/dev/null <"$state/pending" && [[ "$pid" == "$$" ]]
+}
+
+# apply <image> <seconds to wait before the colours>; called with the pick lock held, which it releases.
 apply() {
+    local image="$1" rc=0 newer
     # The animation first: HyDE spends over a second on its colours and templates before it
     # reaches awww, so waiting for it made the wallpaper change late. A wipe from the top-right
     # corner to the bottom-left one. HyDE then sets the same image itself with no transition
     # (this env var is read by its awww backend), so its call is invisible, and the colours
     # follow as before. Files awww cannot read (video) are left to HyDE alone.
-    awww img "$1" --transition-type wipe --transition-angle 225 --transition-duration 1 \
-        --transition-fps 60 --transition-bezier .65,0,.35,1 >/dev/null 2>&1 || true
-    WALLPAPER_AWWW_TRANSITION_DEFAULT=none hyde-shell wallpaper --global -s "$1" >/dev/null 2>&1
+    awww img "$image" --transition-type wipe --transition-angle 225 --transition-duration 1 \
+        --transition-fps 60 --transition-bezier .65,0,.35,1 >/dev/null 2>&1 8>&- || true
+    printf '%s\n%s\n' "$$" "$image" >"$state/pending.$$"
+    mv -f -- "$state/pending.$$" "$state/pending"
+    unlock_pick
+
+    # The colours are the expensive part (HyDE's whole chain, Hyprland reloads included): only the
+    # pick that is still the latest after the pause, and after any run in progress, gets them.
+    sleep "$2"
+    mine || return 0
+    exec 9>"$state/colours.lock"
+    flock 9
+    mine || return 0
+    # 9>&-: what HyDE leaves running in the background must not keep the lock.
+    WALLPAPER_AWWW_TRANSITION_DEFAULT=none hyde-shell wallpaper --global -s "$image" >/dev/null 2>&1 9>&- || rc=$?
+
+    lock_pick
+    if mine; then
+        rm -f -- "$state/pending"
+    elif newer=$(pending); then
+        # HyDE has just put this run's image back over a newer pick. It starts awww in the
+        # background, hence the moment before putting the newer one on top.
+        sleep 0.5
+        awww img "$newer" --transition-type none >/dev/null 2>&1 8>&- 9>&- || true
+    fi
+    unlock_pick
+    return "$rc"
 }
 
 cycle() {
-    local walls=() inodes=() cur i idx=-1 n new
+    local walls=() inodes=() from cur i idx=-1 n new
     mapfile -d '' walls < <(list_walls)
     n=${#walls[@]}
     ((n > 0)) || { echo "no wallpapers in $dest (run wallpaper-library first)" >&2; exit 1; }
     # One stat for all of them: comparing inodes finds the current one without 500 readlinks.
     mapfile -t inodes < <(stat -L -c %i -- "${walls[@]}")
-    cur=$(stat -L -c %i -- "${XDG_CACHE_HOME:-$HOME/.cache}/hyde/wall.set" 2>/dev/null || true)
+    lock_pick
+    # Step from the latest pick: wall.set only changes once HyDE gets to it.
+    from=$(pending) || from="${XDG_CACHE_HOME:-$HOME/.cache}/hyde/wall.set"
+    cur=$(stat -L -c %i -- "$from" 2>/dev/null || true)
     for i in "${!inodes[@]}"; do [[ "${inodes[i]}" == "$cur" ]] && { idx=$i; break; }; done
     case "$1" in
         next) new=$(((idx + 1) % n)) ;;
         prev) ((idx < 0)) && new=$((n - 1)) || new=$(((idx - 1 + n) % n)) ;;
         random) new=$((RANDOM % n)); ((n > 1 && new == idx)) && new=$(((new + 1) % n)) ;;
     esac
-    apply "${walls[new]}"
+    apply "${walls[new]}" "${WALLPAPER_SETTLE:-2}"
     echo "$((new + 1))/$n  ${walls[new]##*/}"
 }
 
 case "${1:-}" in
     next | prev | random) cycle "$1"; exit 0 ;;
-    set) [[ -f "${2:-}" ]] || { echo "usage: wallpaper-library set <image>" >&2; exit 2; }; apply "$2"; exit 0 ;;
+    set) [[ -f "${2:-}" ]] || { echo "usage: wallpaper-library set <image>" >&2; exit 2; }; lock_pick; apply "$2" 0; exit ;;
     "" | --clean | --own) ;;
-    *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 
 # Only links into the themes folder count as ours.
