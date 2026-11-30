@@ -6,8 +6,10 @@
 # configuration's own subdirectories at runtime and supplies the module metadata itself. Without that
 # metadata every singleton is an unknown name and almost every property read is reported as an unqualified
 # access, which buries everything real. So this builds a throwaway import tree: one directory per
-# qs.<path> module (nested directories become qs.bar.modules.bar and so on), symlinks to the real .qml
-# files, and a generated qmldir declaring each type, with the `pragma Singleton` ones marked.
+# qs.<path> module (nested directories become qs.bar.modules.bar and so on), copies of the .qml files, and a
+# generated qmldir declaring each type, with the `pragma Singleton` ones marked. Each file is linted in that
+# tree and reported under its path in the repository. Copies, not symlinks: qmllint 6.12.1 follows a link to
+# the real directory, finds no qmldir there and no longer knows that Theme or Prefs are singletons.
 #
 #   tools/qml-lint.sh              both UIs, counts compared against tools/qml-lint.baseline
 #   tools/qml-lint.sh FILE...      only those files, only the categories that must stay at zero
@@ -56,7 +58,7 @@ trap 'rm -rf -- "$TREE"' EXIT
 # make_tree -> $TREE/qs/... import tree for the whole root; prints nothing
 make_tree() {
     python3 -I - "$CONFIG" "$TREE" <<'PY'
-import pathlib, sys
+import pathlib, re, shutil, sys
 src, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 for d in sorted(p for p in src.rglob("*") if p.is_dir() and "sddm" not in p.relative_to(src).parts):
     files = sorted(d.glob("*.qml"))
@@ -68,13 +70,43 @@ for d in sorted(p for p in src.rglob("*") if p.is_dir() and "sddm" not in p.rela
     od.mkdir(parents=True, exist_ok=True)
     lines = [f"module qs.{mod}"]
     for f in files:
-        (od / f.name).symlink_to(f)
-        singleton = f.read_text(errors="replace").lstrip().startswith("pragma Singleton")
+        shutil.copyfile(f, od / f.name)
+        # on a line of its own, wherever it is among the imports (shared/services/Apps.qml has it second)
+        singleton = re.search(r"(?m)^pragma Singleton\b", f.read_text(errors="replace")) is not None
         lines.append(f"{'singleton ' if singleton else ''}{f.stem} 1.0 {f.name}")
     (od / "qmldir").write_text("\n".join(lines) + "\n")
 PY
 }
 make_tree
+
+# qmllint 6.12.1 reports "Failed to import" for a module that declares no type of its own and only re-exports
+# others (Quickshell.Hyprland), and then knows none of the re-exported types either. Put a copy of such a
+# module's description in the throwaway tree, with one exported type that nothing uses.
+stub_reexports() {
+    python3 -I - "$QS_TYPES" "$TREE/Quickshell" <<'PY'
+import pathlib, re, sys
+src, out = map(pathlib.Path, sys.argv[1:])
+for qmldir in sorted(src.rglob("qmldir")):
+    text = qmldir.read_text()
+    fields = [line.split() for line in text.splitlines() if line.strip()]
+    first = {f[0]: f[1] for f in reversed(fields) if len(f) > 1}
+    if "import" not in first or "module" not in first or "typeinfo" not in first:
+        continue
+    info = qmldir.parent / first["typeinfo"]
+    if not info.is_file():
+        continue
+    stub = ('Module {\n    Component {\n        name: "QmlLintStub"\n'
+            f'        exports: ["{first["module"]}/QmlLintStub 0.0"]\n'
+            '        exportMetaObjectRevisions: [0]\n    }\n}')
+    types, found = re.subn(r"(?m)^Module \{\}$", lambda _: stub, info.read_text())
+    if found:
+        od = out / qmldir.parent.relative_to(src)
+        od.mkdir(parents=True, exist_ok=True)
+        (od / "qmldir").write_text(text)
+        (od / info.name).write_text(types)
+PY
+}
+stub_reexports
 
 shell_of() {  # file -> bar | island | "" (outside the configuration)
     case $1 in
@@ -86,10 +118,11 @@ shell_of() {  # file -> bar | island | "" (outside the configuration)
 run_lint() {  # files... -> warning lines on stdout
     local args=(-I "$TREE"); [ -n "$QT_QML" ] && args=(-I "$QT_QML" "${args[@]}")
     # One file per call: a crash in qmllint (6.4 segfaults on some files) then costs one file, not the run.
-    local f out rc
+    local f t out rc
     for f in "$@"; do
-        out=$("$QMLLINT" "${args[@]}" "$f" 2>&1); rc=$?
-        printf '%s\n' "$out"
+        t=$TREE/qs/${f#"$CONFIG"/}; [ -f "$t" ] || t=$f   # the root's own files have no copy
+        out=$("$QMLLINT" "${args[@]}" "$t" 2>&1); rc=$?
+        printf '%s\n' "${out//"$TREE/qs/"/"$CONFIG/"}"
         [ "$rc" -gt 128 ] && [ "$rc" -le 159 ] && echo "Warning: $f: qmllint crashed (signal $((rc - 128))) [crash]"
     done
     return 0

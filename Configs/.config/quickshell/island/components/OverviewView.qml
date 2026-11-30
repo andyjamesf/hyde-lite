@@ -9,7 +9,6 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import qs.island.config
 import qs.island.core
-import qs.island.services
 import qs.island.theme
 import qs.shared.services
 
