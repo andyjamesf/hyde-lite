@@ -12,7 +12,8 @@ import Quickshell.Io
 //
 // No polling: it listens for the link being replaced (gio monitor on ~/.cache/hyde) and looks once,
 // a few seconds after the last event, when the change has settled (a normal change updates the link
-// first and awww a moment later). It also looks once when the shell starts.
+// first and awww a moment later). It also looks once when the shell starts. While wallpaper-library
+// is still working on a pick (the screen is ahead of the link on purpose), it looks again later.
 Singleton {
     id: root
 
@@ -44,11 +45,18 @@ Singleton {
 
     Process {
         id: probe
-        // Line 1: the target of the link; the rest: what awww shows on each output.
-        command: ["sh", "-c", `readlink -f -- "$1"; awww query 2>/dev/null | sed -n 's/.*image: //p'`, "sh", root.link]
+        // "busy" while a wallpaper-library run is alive. Otherwise line 1: the target of the link;
+        // the rest: what awww shows on each output.
+        command: ["sh", "-c", `p="\${XDG_RUNTIME_DIR:-\${XDG_CACHE_HOME:-$HOME/.cache}}/wallpaper-library/pending"
+            if read -r pid 2>/dev/null <"$p" && kill -0 "$pid" 2>/dev/null; then echo busy; exit; fi
+            readlink -f -- "$1"; awww query 2>/dev/null | sed -n 's/.*image: //p'`, "sh", root.link]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.split("\n").map(l => l.trim()).filter(l => l !== "");
+                if (lines[0] === "busy") {
+                    settle.restart();
+                    return;
+                }
                 const linked = lines[0] ?? "";
                 const shown = lines.slice(1);
                 // At most once a minute: if the fix itself does not take, it must not repeat forever.
