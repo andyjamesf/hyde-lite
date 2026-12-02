@@ -33,8 +33,9 @@ The number and the label never overlap.
 Colours come from the theme: classes primary, payments warning, holidays success, other dimmed text.
 
 Agenda: the clock and long date go (the bar shows them). Classes and holidays keep the current cards;
-payments and other events become compact rows: the title wraps to at most two lines, so a name is not cut,
-and a timed event adds one line with its time and place. Each has its category colour.
+payments and other events become compact rows: the title wraps to at most two lines (a longer one is cut
+with an ellipsis), and a timed event adds a line of at most two with its time and place. Each has its
+category colour.
 
 Height: the tab asks for at least 540 units, as the calculator tab does with 500.
 
