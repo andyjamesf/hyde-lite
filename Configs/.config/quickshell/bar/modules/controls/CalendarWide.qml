@@ -15,7 +15,7 @@ Item {
 
     property int shift: 0
     property date selected: new Date()
-    // Days off and classes first (the cards), then payments and the rest (one line each).
+    // Days off and classes first (the cards), then payments and the rest (compact rows).
     readonly property var selectedEvents: {
         const order = ["holiday", "class", "payment", "other"];
         return Calendar.eventsOn(selected).slice().sort((a, b) => order.indexOf(category(a)) - order.indexOf(category(b)) || a.start - b.start);
