@@ -7,7 +7,8 @@ In the control centre's Calendar tab (`bar/modules/controls/CalendarWide.qml`) t
 numbers, titles are cut to the same unreadable prefix, every event has one colour, and the clock leaves the
 agenda too little room. The owner wants it uncluttered and pleasant to look at.
 
-Reproduced on a virtual output: a cell is about 61 units high; the number plus two pills needs about 68.
+Reproduced on a virtual output while designing: a cell was about 61 units high and the number plus two pills
+needed about 68. NOT RE-TESTED: the command and its output were not kept, so read the numbers as an estimate.
 
 ## Approaches
 - A, dots only: cleanest, but titles are visible only after clicking a day.
@@ -16,7 +17,8 @@ Reproduced on a virtual output: a cell is about 61 units high; the number plus t
 
 ## Design
 Categories, decided from the event alone, first match wins:
-1. Holiday: calendar named `Feriados`, or a title in `[square brackets]`.
+1. Holiday: calendar named `Feriados`, or a title in `[square brackets]`. The calendar is matched by its name:
+   if it is renamed, only the bracketed titles are still holidays.
 2. Payment: title starting with a card or car emoji or the word `Pagar`, or containing `€`.
 3. Class: any other timed event.
 4. Other: any other all-day event.
@@ -31,7 +33,8 @@ The number and the label never overlap.
 Colours come from the theme: classes primary, payments warning, holidays success, other dimmed text.
 
 Agenda: the clock and long date go (the bar shows them). Classes and holidays keep the current cards;
-payments and other events become one-line rows. Each has its category colour.
+payments and other events become compact rows: the title wraps to at most two lines, so a name is not cut,
+and a timed event adds one line with its time and place. Each has its category colour.
 
 Height: the tab asks for at least 540 units, as the calculator tab does with 500.
 
@@ -39,5 +42,10 @@ Height: the tab asks for at least 540 units, as the calculator tab does with 500
 The clock popout (`CalendarView.qml`), the island's calendar, the Calendar service and event editing.
 
 ## Done when
-Screenshots of a busy month show no overlap, and the shell log has no new warnings (the current
-`Cannot read property 'width' of null` from the event pills goes too).
+Screenshots of a busy month show no overlap, and the shell log has no new warnings.
+
+Checked on 2026-12-02 in the running shell's log (`strings /run/user/$UID/quickshell/by-id/*/log.qslog | grep
+CalendarWide`): 20 lines name the file and none is a warning or an error. A `Cannot read property 'width' of
+null` is still logged, by `bar/components/Tooltip.qml:17`, which is not part of this tab; whether the same
+message once came from the event pills was not checked. NOT TESTED: new screenshots of a busy month after the
+merge; the ones taken while working were not kept.
